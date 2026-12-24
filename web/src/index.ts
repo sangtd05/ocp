@@ -9,10 +9,20 @@ const appFiles: Record<string, string[]> = {
   wordcraft: ['docx', 'doc', 'odt', 'rtf'],
   gridcraft: ['xlsx', 'xls', 'ods', 'csv', 'tsv'],
   deckcraft: ['pptx', 'ppt', 'potx', 'ppsx'],
-  pdfcraft: ['pdf']
+  pdfcraft: ['pdf'],
+  drawio: ['drawio'],
+  excalidraw: ['excalidraw']
 }
 
-const defaultHandled = new Set(['docx', 'doc', 'odt', 'rtf', 'xlsx', 'xls', 'ods', 'csv', 'tsv', 'pptx', 'ppt', 'potx', 'ppsx'])
+const defaultHandled = new Set(['docx', 'doc', 'odt', 'rtf', 'xlsx', 'xls', 'ods', 'csv', 'tsv', 'pptx', 'ppt', 'potx', 'ppsx', 'drawio', 'excalidraw'])
+
+const newFileMenus: Record<string, { menuTitle: string; defaultName: string }> = {
+  docx: { menuTitle: 'Word document', defaultName: 'New document' },
+  xlsx: { menuTitle: 'Spreadsheet', defaultName: 'New spreadsheet' },
+  pptx: { menuTitle: 'Presentation', defaultName: 'New presentation' },
+  drawio: { menuTitle: 'diagram', defaultName: 'New diagram' },
+  excalidraw: { menuTitle: 'Excalidraw drawing', defaultName: 'New drawing' }
+}
 
 export default defineWebApplication({
   setup() {
@@ -36,11 +46,22 @@ export default defineWebApplication({
       color: '#0b5fff',
       extensions: Object.values(appFiles)
         .flat()
-        .map((extension) => ({
-          extension,
-          routeName: applicationId,
-          hasPriority: defaultHandled.has(extension)
-        }))
+        .map((extension) => {
+          const menu = newFileMenus[extension]
+          return {
+            extension,
+            routeName: applicationId,
+            hasPriority: defaultHandled.has(extension),
+            ...(menu
+              ? {
+                  newFileMenu: {
+                    menuTitle: () => menu.menuTitle,
+                    defaultName: () => menu.defaultName
+                  }
+                }
+              : {})
+          }
+        })
     }
 
     return {

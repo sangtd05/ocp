@@ -12,7 +12,9 @@ const appsByExtension: Record<string, string> = {
   ppt: 'deckcraft',
   potx: 'deckcraft',
   ppsx: 'deckcraft',
-  pdf: 'pdfcraft'
+  pdf: 'pdfcraft',
+  drawio: 'drawio',
+  excalidraw: 'excalidraw'
 }
 
 export function appForExtension(extension: string | undefined): string | undefined {

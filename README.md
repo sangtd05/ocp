@@ -137,6 +137,8 @@ The `web/` directory is an OpenCloud web app that registers OCP tool apps as fil
 
 While active, the extension route hides the OpenCloud top bar and lets the tool fill the viewport. Combined with OpenCloud's `WEB_OPTION_OPEN_FILES_IN_NEW_TAB=true` option, clicking a file opens a dedicated full-screen editor tab.
 
+The extension also adds Files New menu entries for docx, xlsx, pptx, drawio and excalidraw. OpenCloud creates an empty file and the extension immediately writes a bundled blank template, then opens the matching tool. Drawio uses its embed JSON protocol; Excalidraw bridges through its `ocp:excalidraw:scene` localStorage scene and Ctrl+S saves through the host.
+
 The extension embeds the OCP app in an iframe with `?host=parent`, reads the file bytes through the logged-in OpenCloud session and posts them to the app, then writes saves from the app back to the same WebDAV path. New files created by Save As or exports are written in the file's folder.
 
 OpenCloud's proxy config must route only `/ocp/api` and `/ocp/apps` to the OCP backend, not the whole `/ocp` prefix, otherwise the web app route `/ocp/<drive>/<path>` returns 404 from the backend when opened in a new tab or reloaded.

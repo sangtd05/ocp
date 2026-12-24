@@ -5,7 +5,7 @@
     </div>
     <div v-else-if="error" class="ocp-host-message">{{ error }}</div>
     <iframe
-      v-if="appId"
+      v-if="appId && showFrame"
       :key="resource.id"
       ref="frame"
       class="ocp-host-frame"
@@ -13,6 +13,7 @@
       :title="appId"
       allow="fullscreen; clipboard-read; clipboard-write; local-fonts"
       allowfullscreen
+      @load="onFrameLoad"
     />
     <div v-if="saving" class="ocp-host-saving">{{ $gettext('Saving…') }}</div>
   </div>
@@ -26,6 +27,7 @@ import { useClientService, useMessages, useUserStore } from '@opencloud-eu/web-p
 import type { AppConfigObject } from '@opencloud-eu/web-pkg'
 import { useGettext } from 'vue3-gettext'
 import { appForExtension } from './apps'
+import { blankTemplate } from './templates'
 
 interface OcpFileContext {
   space: SpaceResource
@@ -55,9 +57,23 @@ const currentName = ref(props.resource.name)
 
 const appId = computed(() => appForExtension(props.resource.extension))
 const space = computed(() => props.space ?? props.currentFileContext?.space)
+const deferredFrame = computed(() => unref(appId) === 'drawio' || unref(appId) === 'excalidraw')
+const showFrame = ref(!unref(deferredFrame))
+const drawioReady = ref(false)
+let drawioXml = ''
+let drawioLoaded = false
+let drawioTimer: number | undefined
 
 const iframeSource = computed(() => {
   if (!unref(appId)) return ''
+  if (unref(appId) === 'drawio') {
+    const url = new URL('/ocp/apps/drawio/', window.location.origin)
+    url.searchParams.set('embed', '1')
+    url.searchParams.set('proto', 'json')
+    url.searchParams.set('spin', '1')
+    url.searchParams.set('modified', '1')
+    return url.toString()
+  }
   const url = new URL(`/ocp/apps/${unref(appId)}/`, window.location.origin)
   url.searchParams.set('host', 'parent')
   const author = userStore.user?.displayName || userStore.user?.onPremisesSamAccountName
@@ -89,6 +105,118 @@ function toArrayBuffer(value: unknown): ArrayBuffer {
   return new ArrayBuffer(0)
 }
 
+function encodeText(text: string): ArrayBuffer {
+  return new TextEncoder().encode(text).buffer as ArrayBuffer
+}
+
+function sendDrawio(payload: Record<string, unknown>) {
+  const target = unref(frame)?.contentWindow
+  if (!target) return
+  target.postMessage(JSON.stringify(payload), window.location.origin)
+}
+
+function sendDrawioLoad() {
+  if (drawioLoaded || !drawioXml) return
+  drawioLoaded = true
+  sendDrawio({ action: 'load', xml: drawioXml, autosave: 1 })
+}
+
+function seedExcalidraw(bytes: ArrayBuffer) {
+  try {
+    const doc = JSON.parse(new TextDecoder().decode(bytes))
+    const scene = {
+      elements: Array.isArray(doc.elements) ? doc.elements : [],
+      appState: doc.appState && typeof doc.appState === 'object' ? doc.appState : {},
+      files: doc.files && typeof doc.files === 'object' ? doc.files : {}
+    }
+    localStorage.setItem('ocp:excalidraw:scene', JSON.stringify(scene))
+  } catch {
+    localStorage.removeItem('ocp:excalidraw:scene')
+  }
+}
+
+async function saveExcalidraw() {
+  let scene: Record<string, any> = { elements: [], appState: {}, files: {} }
+  const raw = localStorage.getItem('ocp:excalidraw:scene')
+  if (raw) {
+    try {
+      scene = JSON.parse(raw)
+    } catch {
+      scene = { elements: [], appState: {}, files: {} }
+    }
+  }
+  const document = {
+    type: 'excalidraw',
+    version: 2,
+    source: 'ocp',
+    elements: Array.isArray(scene.elements) ? scene.elements : [],
+    appState: scene.appState && typeof scene.appState === 'object' ? scene.appState : {},
+    files: scene.files && typeof scene.files === 'object' ? scene.files : {}
+  }
+  await saveDocument({ name: currentName.value, bytes: encodeText(JSON.stringify(document)), saveAs: false })
+}
+
+function onExcalidrawKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    event.stopPropagation()
+    void saveExcalidraw()
+  }
+}
+
+function onFrameLoad() {
+  if (unref(appId) !== 'excalidraw') return
+  unref(frame)?.contentWindow?.addEventListener('keydown', onExcalidrawKeydown, true)
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.key === 'ocp:excalidraw:scene' && unref(appId) === 'excalidraw' && showFrame.value) {
+    dirty.value = true
+  }
+}
+
+async function saveDrawio(xml: string) {
+  if (!xml) return
+  await saveDocument({ name: currentName.value, bytes: encodeText(xml), saveAs: false })
+  sendDrawio({ action: 'status', message: dirty.value ? 'Error' : 'Saved' })
+}
+
+function parseMessageData(raw: unknown): any {
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+  }
+  return raw
+}
+
+function handleDrawioMessage(raw: unknown) {
+  const data = parseMessageData(raw)
+  if (!data || typeof data !== 'object') return
+  if (data.event === 'init') {
+    drawioReady.value = true
+    if (drawioXml) sendDrawioLoad()
+    return
+  }
+  if (data.event === 'save') {
+    if (drawioTimer) window.clearTimeout(drawioTimer)
+    drawioTimer = undefined
+    void saveDrawio(String(data.xml || ''))
+    return
+  }
+  if (data.event === 'autosave') {
+    dirty.value = true
+    if (drawioTimer) window.clearTimeout(drawioTimer)
+    const xml = String(data.xml || '')
+    drawioTimer = window.setTimeout(() => {
+      drawioTimer = undefined
+      void saveDrawio(xml)
+    }, 800)
+  }
+}
+
 async function openDocument() {
   if (opened.value || !unref(space)) return
   opened.value = true
@@ -98,7 +226,28 @@ async function openDocument() {
       { path: currentPath.value },
       { responseType: 'arraybuffer' }
     )
-    const bytes = toArrayBuffer(response.body)
+    let bytes = toArrayBuffer(response.body)
+    if (bytes.byteLength === 0) {
+      const blank = blankTemplate(props.resource.extension)
+      if (blank) {
+        bytes = blank
+        await clientService.webdav.putFileContents(unref(space), {
+          path: currentPath.value,
+          content: bytes
+        })
+      }
+    }
+    if (unref(appId) === 'excalidraw') {
+      seedExcalidraw(bytes)
+      showFrame.value = true
+      return
+    }
+    if (unref(appId) === 'drawio') {
+      drawioXml = new TextDecoder().decode(bytes)
+      showFrame.value = true
+      if (drawioReady.value) sendDrawioLoad()
+      return
+    }
     postToFrame(
       { type: `${unref(appId)}:open`, name: currentName.value, bytes },
       [bytes]
@@ -154,6 +303,10 @@ async function saveDocument(data: Record<string, any>) {
 function onMessage(event: MessageEvent) {
   if (event.origin !== window.location.origin) return
   if (!unref(frame) || event.source !== unref(frame)?.contentWindow) return
+  if (unref(appId) === 'drawio') {
+    handleDrawioMessage(event.data)
+    return
+  }
   const data = event.data
   if (!data || typeof data !== 'object' || typeof data.type !== 'string') return
   const prefix = `${unref(appId)}:`
@@ -195,6 +348,12 @@ function removeFullscreenShell() {
 }
 
 function resetState() {
+  if (drawioTimer) window.clearTimeout(drawioTimer)
+  drawioTimer = undefined
+  drawioReady.value = false
+  drawioXml = ''
+  drawioLoaded = false
+  showFrame.value = !unref(deferredFrame)
   error.value = ''
   opened.value = false
   dirty.value = false
@@ -212,12 +371,16 @@ onBeforeRouteLeave(() => {
 onMounted(() => {
   window.addEventListener('message', onMessage)
   window.addEventListener('beforeunload', beforeUnload)
+  window.addEventListener('storage', onStorage)
   installFullscreenShell()
+  if (deferredFrame.value) void openDocument()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   window.removeEventListener('beforeunload', beforeUnload)
+  window.removeEventListener('storage', onStorage)
+  if (drawioTimer) window.clearTimeout(drawioTimer)
   removeFullscreenShell()
 })
 </script>
