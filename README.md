@@ -37,6 +37,19 @@ A static app is one directory containing `ocp.json` and its built web assets.
 
 Required fields: `id`, `name`, `version`. `kind` defaults to `tool` and must be `tool` for this backend. `entry` defaults to `index.html` and must be a relative path inside the app directory. `mimes` and `icon` are optional.
 
+An app can declare where its own releases come from:
+
+```json
+{
+  "release": {
+    "repo": "storytold/wordcraft",
+    "asset": "^wordcraft-web-[0-9][^/]*\\.zip$"
+  }
+}
+```
+
+When present, the updater discovers the app from its manifest on every check, so such an app updates itself without an entry in `sources.conf`.
+
 Apps are served at `/ocp/apps/<id>/`. Requests for a missing path without a file extension that accept `text/html` fall back to the entry file, so client side routes work. Any path segment starting with a dot is refused, including `.ocp-release`.
 
 ## API
@@ -55,12 +68,17 @@ Each line of `sources.conf` maps one app to a repo and an asset name regex:
 
 ```
 drawio|sangtd05/drawio|^drawio-[0-9.]+\.zip$
-excalidraw|sangtd05/excalidraw|^excalidraw-[0-9.]+\.zip$
+wordcraft|storytold/wordcraft|^wordcraft-web-[0-9][^/]*\.zip$|name=WordCraft;entry=index.html;mimes=application/vnd.openxmlformats-officedocument.wordprocessingml.document
 ```
+
+The optional fourth field carries metadata used when the release archive has no `ocp.json` of its own (`name` required in that case, `entry`, `mimes` comma separated, `icon`).
+
+Upstream release archives can be installed straight from the project's GitHub release when it publishes a ready static web build (for example the Craft apps ship `wordcraft-web-<version>.zip` with `index.html` at the root of a single folder). The updater then writes an `ocp.json` into the archive before installing, including the `release` block so the installed app keeps updating from the same repo on its own.
 
 The updater picks the newest published, non-prerelease GitHub release with a matching asset, downloads it, verifies the sha256 digest GitHub reports for the asset, extracts it, validates `ocp.json` (`id` must match the source id, entry must exist), backs up the current directory, swaps the new one in, and writes `.ocp-release` with `release:<tag>`.
 
-- A release archive can wrap files in a top level folder; the updater finds the directory containing `ocp.json`.
+- Sources come from `sources.conf` plus the `release` block of installed app manifests; a manifest source wins over a `sources.conf` line with the same id.
+- A release archive can wrap files in a top level folder; the updater finds the directory containing `ocp.json`, or for upstream archives the directory containing the entry file.
 - Symlinks, absolute paths, `..` paths, and oversized archives are rejected.
 - Directories with no stamp or with a `local:` stamp are never replaced unless `--force` is given.
 - Backups go to `<backups-dir>/<id>/<timestamp>/`, keeping the newest 5 per app by default.
@@ -83,7 +101,7 @@ GitHub API requests are unauthenticated unless `OCP_GITHUB_TOKEN` (or `--github-
 The compose stack expects an existing OpenCloud compose network named `opencloud-test_opencloud-net` and joins the container to it.
 
 ```
-podman compose -f compose.yml up -d --build
+podman compose -f compose.yml up -d --build --force-recreate
 ```
 
 The container listens on `ocp:8090` inside that network and publishes no host port. Apps live in `./data/apps`, backups in `./data/backups`.

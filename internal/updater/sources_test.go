@@ -2,6 +2,8 @@ package updater
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 )
@@ -41,6 +43,10 @@ func TestLoadSourcesErrors(t *testing.T) {
 		"bad repo":     "excalidraw|noslash|^x\\.zip$\n",
 		"bad regex":    "excalidraw|sangtd05/excalidraw|(\n",
 		"duplicate id": "excalidraw|a/b|^x\\.zip$\nexcalidraw|c/d|^y\\.zip$\n",
+		"bad meta":     "excalidraw|a/b|^x\\.zip$|name\n",
+		"unknown key":  "excalidraw|a/b|^x\\.zip$|color=red\n",
+		"bad entry":    "excalidraw|a/b|^x\\.zip$|entry=../x\n",
+		"empty mime":   "excalidraw|a/b|^x\\.zip$|mimes=a,\n",
 	}
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -52,6 +58,77 @@ func TestLoadSourcesErrors(t *testing.T) {
 				t.Fatal("expected error")
 			}
 		})
+	}
+}
+
+func TestSourceMetadata(t *testing.T) {
+	path := t.TempDir() + "/sources.conf"
+	line := "wordcraft|storytold/wordcraft|^wordcraft-web-[0-9][^/]*\\.zip$|name=WordCraft;entry=index.html;mimes=application/x-a,application/x-b;icon=icon.svg\n"
+	if err := writeFile(path, line); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := LoadSources(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(sources) != 1 {
+		t.Fatalf("len = %d", len(sources))
+	}
+	src := sources[0]
+	if src.Name != "WordCraft" || src.Entry != "index.html" || src.Icon != "icon.svg" {
+		t.Fatalf("src = %+v", src)
+	}
+	if len(src.Mimes) != 2 || src.Mimes[0] != "application/x-a" || src.Mimes[1] != "application/x-b" {
+		t.Fatalf("mimes = %v", src.Mimes)
+	}
+}
+
+func TestCollectSources(t *testing.T) {
+	appsDir := t.TempDir()
+	selfDir := filepath.Join(appsDir, "self")
+	if err := os.MkdirAll(selfDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(selfDir, "ocp.json"), `{"id":"self","name":"Self","version":"1.0.0","entry":"index.html","release":{"repo":"owner/self","asset":"^self-.*\\.zip$"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(selfDir, "index.html"), "x"); err != nil {
+		t.Fatal(err)
+	}
+	plainDir := filepath.Join(appsDir, "plain")
+	if err := os.MkdirAll(plainDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(plainDir, "ocp.json"), `{"id":"plain","name":"Plain","version":"1.0.0"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(plainDir, "index.html"), "x"); err != nil {
+		t.Fatal(err)
+	}
+	sourcesPath := filepath.Join(t.TempDir(), "sources.conf")
+	content := "fileapp|owner/file|^file-.*\\.zip$\nself|owner/other|^other-.*\\.zip$|name=Override\n"
+	if err := writeFile(sourcesPath, content); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := CollectSources(sourcesPath, appsDir)
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if len(sources) != 2 {
+		t.Fatalf("sources = %+v", sources)
+	}
+	if sources[0].ID != "fileapp" || sources[0].Repo != "owner/file" {
+		t.Errorf("sources[0] = %+v", sources[0])
+	}
+	if sources[1].ID != "self" || sources[1].Repo != "owner/self" {
+		t.Errorf("manifest source should override file source: %+v", sources[1])
+	}
+	missing, err := CollectSources(filepath.Join(t.TempDir(), "missing.conf"), appsDir)
+	if err != nil {
+		t.Fatalf("missing sources file: %v", err)
+	}
+	if len(missing) != 1 || missing[0].ID != "self" {
+		t.Fatalf("missing file collect = %+v", missing)
 	}
 }
 

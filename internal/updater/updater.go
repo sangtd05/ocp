@@ -202,7 +202,7 @@ func (u *Updater) UpdateApp(ctx context.Context, src Source, opts Options) (Resu
 	if err := extractZip(archive, extractDir); err != nil {
 		return res, err
 	}
-	root, err := locateApp(extractDir, src.ID)
+	root, err := locateApp(extractDir, src, rel.Tag)
 	if err != nil {
 		return res, err
 	}
@@ -335,7 +335,7 @@ func extractZip(archive, dest string) error {
 	return nil
 }
 
-func locateApp(extractDir, wantID string) (string, error) {
+func locateApp(extractDir string, src Source, tag string) (string, error) {
 	var roots []string
 	err := filepath.WalkDir(extractDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -354,23 +354,15 @@ func locateApp(extractDir, wantID string) (string, error) {
 		return "", err
 	}
 	if len(roots) == 0 {
-		return "", errors.New("archive contains no ocp.json")
+		return synthesizeApp(extractDir, src, tag)
 	}
-	sort.Slice(roots, func(i, j int) bool {
-		di := strings.Count(roots[i], string(filepath.Separator))
-		dj := strings.Count(roots[j], string(filepath.Separator))
-		if di != dj {
-			return di < dj
-		}
-		return roots[i] < roots[j]
-	})
-	root := roots[0]
+	root := shallowest(roots)
 	m, err := manifest.Load(root)
 	if err != nil {
 		return "", err
 	}
-	if m.ID != wantID {
-		return "", fmt.Errorf("archive app id %q does not match source %q", m.ID, wantID)
+	if m.ID != src.ID {
+		return "", fmt.Errorf("archive app id %q does not match source %q", m.ID, src.ID)
 	}
 	if m.Kind != "tool" {
 		return "", fmt.Errorf("unsupported kind %q", m.Kind)
@@ -379,6 +371,79 @@ func locateApp(extractDir, wantID string) (string, error) {
 		return "", fmt.Errorf("entry %s missing: %w", m.Entry, err)
 	}
 	return root, nil
+}
+
+func synthesizeApp(extractDir string, src Source, tag string) (string, error) {
+	if strings.TrimSpace(src.Name) == "" {
+		return "", errors.New("archive contains no ocp.json and source has no name metadata")
+	}
+	entry := src.Entry
+	if entry == "" {
+		entry = "index.html"
+	}
+	var roots []string
+	err := filepath.WalkDir(extractDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(extractDir, p)
+		if err != nil {
+			return err
+		}
+		if filepath.ToSlash(rel) == entry || strings.HasSuffix(filepath.ToSlash(rel), "/"+entry) {
+			roots = append(roots, filepath.Dir(p))
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(roots) == 0 {
+		return "", fmt.Errorf("archive contains no ocp.json and no %s", entry)
+	}
+	root := shallowest(roots)
+	version := strings.TrimPrefix(tag, "v")
+	if version == "" {
+		version = tag
+	}
+	m := manifest.Manifest{
+		ID:      src.ID,
+		Name:    src.Name,
+		Version: version,
+		Kind:    "tool",
+		Entry:   entry,
+		Mimes:   src.Mimes,
+		Icon:    src.Icon,
+		Release: &manifest.ReleaseSpec{Repo: src.Repo, Asset: src.AssetPattern},
+	}
+	m.Normalize()
+	if err := m.Validate(); err != nil {
+		return "", err
+	}
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(root, manifest.FileName), append(data, '\n'), 0o644); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+func shallowest(paths []string) string {
+	sorted := append([]string(nil), paths...)
+	sort.Slice(sorted, func(i, j int) bool {
+		di := strings.Count(sorted[i], string(filepath.Separator))
+		dj := strings.Count(sorted[j], string(filepath.Separator))
+		if di != dj {
+			return di < dj
+		}
+		return sorted[i] < sorted[j]
+	})
+	return sorted[0]
 }
 
 func (u *Updater) backupApp(id, appDir string) (string, error) {

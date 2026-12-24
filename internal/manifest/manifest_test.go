@@ -77,3 +77,29 @@ func TestLoadServerKindAllowed(t *testing.T) {
 		t.Errorf("kind = %q, want server", m.Kind)
 	}
 }
+
+func TestReleaseValidation(t *testing.T) {
+	valid := t.TempDir()
+	writeManifest(t, valid, `{"id":"demo","name":"Demo","version":"1.0.0","release":{"repo":"owner/demo","asset":"^demo-[0-9.]+\\.zip$"}}`)
+	m, err := Load(valid)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if m.Release == nil || m.Release.Repo != "owner/demo" {
+		t.Fatalf("release = %+v", m.Release)
+	}
+	cases := []string{
+		`{"id":"demo","name":"Demo","version":"1","release":{"repo":"noslash","asset":"^x\\.zip$"}}`,
+		`{"id":"demo","name":"Demo","version":"1","release":{"repo":"a/b/c","asset":"^x\\.zip$"}}`,
+		`{"id":"demo","name":"Demo","version":"1","release":{"repo":"owner/demo","asset":""}}`,
+		`{"id":"demo","name":"Demo","version":"1","release":{"repo":"owner/demo","asset":"("}}`,
+		`{"id":"demo","name":"Demo","version":"1","release":{"asset":"^x\\.zip$"}}`,
+	}
+	for i, content := range cases {
+		dir := t.TempDir()
+		writeManifest(t, dir, content)
+		if _, err := Load(dir); err == nil {
+			t.Errorf("case %d: expected error", i)
+		}
+	}
+}

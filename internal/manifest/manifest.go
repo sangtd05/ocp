@@ -16,14 +16,20 @@ const FileName = "ocp.json"
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 type Manifest struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Kind        string   `json:"kind,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Entry       string   `json:"entry,omitempty"`
-	Mimes       []string `json:"mimes,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	Version     string       `json:"version"`
+	Kind        string       `json:"kind,omitempty"`
+	Description string       `json:"description,omitempty"`
+	Entry       string       `json:"entry,omitempty"`
+	Mimes       []string     `json:"mimes,omitempty"`
+	Icon        string       `json:"icon,omitempty"`
+	Release     *ReleaseSpec `json:"release,omitempty"`
+}
+
+type ReleaseSpec struct {
+	Repo  string `json:"repo"`
+	Asset string `json:"asset"`
 }
 
 func ValidID(id string) bool {
@@ -82,6 +88,26 @@ func (m Manifest) Validate() error {
 		if err := ValidateRel(m.Icon); err != nil {
 			return fmt.Errorf("icon: %w", err)
 		}
+	}
+	if m.Release != nil {
+		if err := ValidateRelease(m.Release); err != nil {
+			return fmt.Errorf("release: %w", err)
+		}
+	}
+	return nil
+}
+
+var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+func ValidateRelease(spec *ReleaseSpec) error {
+	if !repoPattern.MatchString(spec.Repo) {
+		return fmt.Errorf("invalid repo %q", spec.Repo)
+	}
+	if strings.TrimSpace(spec.Asset) == "" {
+		return errors.New("asset regex is required")
+	}
+	if _, err := regexp.Compile(spec.Asset); err != nil {
+		return fmt.Errorf("invalid asset regex: %w", err)
 	}
 	return nil
 }

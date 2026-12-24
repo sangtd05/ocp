@@ -115,7 +115,7 @@ func runServe(args []string) error {
 }
 
 func runScheduledUpdates(ctx context.Context, u *updater.Updater, sourcesPath string, logger *slog.Logger) {
-	sources, err := updater.LoadSources(sourcesPath)
+	sources, err := updater.CollectSources(sourcesPath, u.AppsDir)
 	if err != nil {
 		logger.Error("load sources failed", "error", err)
 		return
@@ -142,7 +142,7 @@ func runUpdate(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	sources, err := updater.LoadSources(*sourcesPath)
+	sources, err := updater.CollectSources(*sourcesPath, *appsDir)
 	if err != nil {
 		return err
 	}

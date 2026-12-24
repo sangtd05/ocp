@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sangtd05/ocp/internal/manifest"
 )
 
 func writeFile(path, content string) error {
@@ -492,5 +494,121 @@ func TestUpdateAppMissingDigest(t *testing.T) {
 	u.APIBase = gh.URL
 	if _, err := u.UpdateApp(context.Background(), demoSource(t), Options{}); err == nil {
 		t.Fatal("expected missing digest error")
+	}
+}
+
+func upstreamSource(name string) Source {
+	return Source{
+		ID:           "demo",
+		Repo:         "owner/demo",
+		AssetPattern: `^demo-web-[0-9.]+\.zip$`,
+		AssetRegex:   regexp.MustCompile(`^demo-web-[0-9.]+\.zip$`),
+		Name:         name,
+		Mimes:        []string{"text/plain"},
+	}
+}
+
+func TestUpstreamArchiveSynthesizesManifestAndSelfManages(t *testing.T) {
+	gh := newFakeGitHub(t, "owner/demo", []fakeRelease{{
+		tag:       "v2.3.4",
+		asset:     "demo-web-2.3.4.zip",
+		files:     map[string]string{"demo-web-2.3.4/index.html": "up", "demo-web-2.3.4/assets/app.js": "js"},
+		published: "2026-01-02T00:00:00Z",
+	}})
+	u := newTestUpdater(t)
+	u.APIBase = gh.URL
+	src := upstreamSource("Demo Web")
+	res, err := u.UpdateApp(context.Background(), src, Options{})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if res.Status != StatusUpdated || res.Tag != "v2.3.4" {
+		t.Fatalf("result = %+v", res)
+	}
+	appDir := filepath.Join(u.AppsDir, "demo")
+	m, err := manifest.Load(appDir)
+	if err != nil {
+		t.Fatalf("synthesized manifest: %v", err)
+	}
+	if m.ID != "demo" || m.Name != "Demo Web" || m.Version != "2.3.4" || m.Entry != "index.html" {
+		t.Fatalf("manifest = %+v", m)
+	}
+	if m.Release == nil || m.Release.Repo != "owner/demo" || m.Release.Asset != upstreamSource("x").AssetPattern {
+		t.Fatalf("release = %+v", m.Release)
+	}
+	if len(m.Mimes) != 1 || m.Mimes[0] != "text/plain" {
+		t.Fatalf("mimes = %v", m.Mimes)
+	}
+	if stamp, _ := os.ReadFile(filepath.Join(appDir, ".ocp-release")); strings.TrimSpace(string(stamp)) != "release:v2.3.4" {
+		t.Fatalf("stamp = %q", stamp)
+	}
+	if body, _ := os.ReadFile(filepath.Join(appDir, "index.html")); string(body) != "up" {
+		t.Fatalf("index = %q", body)
+	}
+	stray, err := os.ReadFile(filepath.Join(appDir, "ocp.json"))
+	if err != nil || len(stray) == 0 {
+		t.Fatalf("ocp.json missing: %v", err)
+	}
+	discovered, err := CollectSources(filepath.Join(t.TempDir(), "missing.conf"), u.AppsDir)
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if len(discovered) != 1 || discovered[0].ID != "demo" || discovered[0].Repo != "owner/demo" {
+		t.Fatalf("discovered = %+v", discovered)
+	}
+	gh2 := newFakeGitHub(t, "owner/demo", []fakeRelease{{
+		tag:       "v2.4.0",
+		asset:     "demo-web-2.4.0.zip",
+		files:     map[string]string{"demo-web-2.4.0/index.html": "next", "demo-web-2.4.0/assets/app.js": "js2"},
+		published: "2026-01-03T00:00:00Z",
+	}})
+	u.APIBase = gh2.URL
+	res, err = u.UpdateApp(context.Background(), discovered[0], Options{})
+	if err != nil {
+		t.Fatalf("second update: %v", err)
+	}
+	if res.Status != StatusUpdated || res.From != "release:v2.3.4" {
+		t.Fatalf("second result = %+v", res)
+	}
+	m2, err := manifest.Load(appDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.Version != "2.4.0" {
+		t.Fatalf("version = %q", m2.Version)
+	}
+	if body, _ := os.ReadFile(filepath.Join(appDir, "index.html")); string(body) != "next" {
+		t.Fatalf("index after update = %q", body)
+	}
+}
+
+func TestUpstreamRequiresName(t *testing.T) {
+	gh := newFakeGitHub(t, "owner/demo", []fakeRelease{{
+		tag:       "v2.3.4",
+		asset:     "demo-web-2.3.4.zip",
+		files:     map[string]string{"demo-web-2.3.4/index.html": "up"},
+		published: "2026-01-02T00:00:00Z",
+	}})
+	u := newTestUpdater(t)
+	u.APIBase = gh.URL
+	if _, err := u.UpdateApp(context.Background(), upstreamSource(""), Options{}); err == nil {
+		t.Fatal("expected error without name metadata")
+	}
+	if _, err := os.Stat(filepath.Join(u.AppsDir, "demo")); !os.IsNotExist(err) {
+		t.Fatalf("app dir should not exist: %v", err)
+	}
+}
+
+func TestUpstreamMissingEntry(t *testing.T) {
+	gh := newFakeGitHub(t, "owner/demo", []fakeRelease{{
+		tag:       "v2.3.4",
+		asset:     "demo-web-2.3.4.zip",
+		files:     map[string]string{"demo-web-2.3.4/other.html": "up"},
+		published: "2026-01-02T00:00:00Z",
+	}})
+	u := newTestUpdater(t)
+	u.APIBase = gh.URL
+	if _, err := u.UpdateApp(context.Background(), upstreamSource("Demo Web"), Options{}); err == nil {
+		t.Fatal("expected missing entry error")
 	}
 }

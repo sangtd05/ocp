@@ -19,7 +19,7 @@ image:
 	OCP_VERSION=$(VERSION) podman compose -f compose.yml build
 
 up: image
-	OCP_VERSION=$(VERSION) podman compose -f compose.yml up -d
+	OCP_VERSION=$(VERSION) podman compose -f compose.yml up -d --force-recreate
 
 down:
 	podman compose -f compose.yml down
