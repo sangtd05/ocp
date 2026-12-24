@@ -85,6 +85,7 @@ func runServe(args []string) error {
 	defer stop()
 	if *updateInterval > 0 {
 		go func() {
+			runScheduledUpdates(ctx, u, *sourcesPath, logger)
 			ticker := time.NewTicker(*updateInterval)
 			defer ticker.Stop()
 			for {
