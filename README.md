@@ -158,4 +158,11 @@ go build -o dist/ocp ./cmd/ocp
 ./dist/ocp serve --listen 127.0.0.1:8090 --apps-dir ./data/apps --backups-dir ./data/backups --sources ./deploy/sources.conf
 ```
 
-`VERSION` build arg sets the reported version. Tagging `v*` on GitHub builds linux amd64/arm64 binaries and checksums and attaches them to the release.
+`VERSION` build arg sets the reported version. Tagging `v*` on GitHub builds linux amd64/arm64 binaries and checksums, builds the OpenCloud web extension zip, and pushes a multi-arch container image to `ghcr.io/sangtd05/ocp:<tag>` (also `:latest`). The image contains only the OCP backend; the OpenCloud web extension is attached to the release as `ocp-web-<tag>.zip` and still needs to be placed in OpenCloud's web apps directory.
+
+```
+podman run -d --name ocp --network opencloud-net \
+  -e OCP_LISTEN=0.0.0.0:8090 -e OCP_APPS_DIR=/data/apps \
+  -v /srv/ocp/data:/data -v /srv/ocp/deploy:/etc/ocp:ro \
+  ghcr.io/sangtd05/ocp:v0.3.0
+```
