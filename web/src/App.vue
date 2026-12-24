@@ -1,0 +1,241 @@
+<template>
+  <div class="ocp-host">
+    <div v-if="!appId" class="ocp-host-message">
+      {{ $gettext('No OCP app handles this file type.') }}
+    </div>
+    <div v-else-if="error" class="ocp-host-message">{{ error }}</div>
+    <iframe
+      v-if="appId"
+      :key="resource.id"
+      ref="frame"
+      class="ocp-host-frame"
+      :src="iframeSource"
+      :title="appId"
+      allow="fullscreen; clipboard-read; clipboard-write; local-fonts"
+      allowfullscreen
+    />
+    <div v-if="saving" class="ocp-host-saving">{{ $gettext('Saving…') }}</div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, unref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import type { Resource, SpaceResource } from '@opencloud-eu/web-client'
+import { useClientService, useMessages, useUserStore } from '@opencloud-eu/web-pkg'
+import type { AppConfigObject } from '@opencloud-eu/web-pkg'
+import { useGettext } from 'vue3-gettext'
+import { appForExtension } from './apps'
+
+interface OcpFileContext {
+  space: SpaceResource
+  item: string
+}
+
+const props = defineProps<{
+  resource: Resource
+  space: SpaceResource
+  currentFileContext?: OcpFileContext
+  applicationConfig?: AppConfigObject
+  isReadOnly?: boolean
+}>()
+
+const { $gettext } = useGettext()
+const clientService = useClientService()
+const messages = useMessages()
+const userStore = useUserStore()
+
+const frame = ref<HTMLIFrameElement>()
+const error = ref('')
+const saving = ref(false)
+const dirty = ref(false)
+const opened = ref(false)
+const currentPath = ref(props.resource.path)
+const currentName = ref(props.resource.name)
+
+const appId = computed(() => appForExtension(props.resource.extension))
+const space = computed(() => props.space ?? props.currentFileContext?.space)
+
+const iframeSource = computed(() => {
+  if (!unref(appId)) return ''
+  const url = new URL(`/ocp/apps/${unref(appId)}/`, window.location.origin)
+  url.searchParams.set('host', 'parent')
+  const author = userStore.user?.displayName || userStore.user?.onPremisesSamAccountName
+  if (author) url.searchParams.set('author', author)
+  return url.toString()
+})
+
+function folderOf(path: string): string {
+  const idx = path.lastIndexOf('/')
+  return idx > 0 ? path.slice(0, idx) : ''
+}
+
+function joinFolder(folder: string, name: string): string {
+  return `${folder}/${name}`
+}
+
+function postToFrame(payload: Record<string, unknown>, transfer?: Transferable[]) {
+  const target = unref(frame)?.contentWindow
+  if (!target) return
+  target.postMessage(payload, window.location.origin, transfer)
+}
+
+function toArrayBuffer(value: unknown): ArrayBuffer {
+  if (value instanceof ArrayBuffer) return value
+  if (ArrayBuffer.isView(value)) {
+    const view = value as ArrayBufferView
+    return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer
+  }
+  return new ArrayBuffer(0)
+}
+
+async function openDocument() {
+  if (opened.value || !unref(space)) return
+  opened.value = true
+  try {
+    const response = await clientService.webdav.getFileContents(
+      unref(space),
+      { path: currentPath.value },
+      { responseType: 'arraybuffer' }
+    )
+    const bytes = toArrayBuffer(response.body)
+    postToFrame(
+      { type: `${unref(appId)}:open`, name: currentName.value, bytes },
+      [bytes]
+    )
+  } catch (e) {
+    opened.value = false
+    error.value = (e as Error).message || $gettext('Failed to read the file.')
+    messages.showErrorMessage({ title: $gettext('Failed to open the file'), desc: error.value })
+  }
+}
+
+async function saveDocument(data: Record<string, any>) {
+  if (!unref(space) || !data?.name) return
+  saving.value = true
+  const bytes = toArrayBuffer(data.bytes)
+  const name = String(data.name)
+  const exportCopy = Boolean(data.export)
+  const saveAs = Boolean(data.saveAs)
+  let destPath = currentPath.value
+  let becomesDocument = false
+  if (exportCopy) {
+    destPath = joinFolder(folderOf(currentPath.value), name)
+  } else if (saveAs && name !== currentName.value) {
+    destPath = joinFolder(folderOf(currentPath.value), name)
+    becomesDocument = true
+  }
+  try {
+    await clientService.webdav.putFileContents(unref(space), {
+      path: destPath,
+      content: bytes
+    })
+    if (becomesDocument) {
+      currentPath.value = destPath
+      currentName.value = name
+    }
+    dirty.value = false
+    if (data.id !== undefined) {
+      postToFrame({ type: `${unref(appId)}:saved`, id: data.id })
+    }
+  } catch (e) {
+    const message = (e as Error).message || $gettext('Failed to save the file.')
+    messages.showErrorMessage({ title: $gettext('Failed to save the file'), desc: message })
+    postToFrame({
+      type: `${unref(appId)}:failed`,
+      error: message,
+      ...(data.id !== undefined ? { id: data.id } : {})
+    })
+  } finally {
+    saving.value = false
+  }
+}
+
+function onMessage(event: MessageEvent) {
+  if (event.origin !== window.location.origin) return
+  if (!unref(frame) || event.source !== unref(frame)?.contentWindow) return
+  const data = event.data
+  if (!data || typeof data !== 'object' || typeof data.type !== 'string') return
+  const prefix = `${unref(appId)}:`
+  if (!data.type.startsWith(prefix)) return
+  const kind = data.type.slice(prefix.length)
+  if (kind === 'ready') {
+    postToFrame({ type: `${unref(appId)}:host`, version: '1', export: true, handoff: false })
+    void openDocument()
+    return
+  }
+  if (kind === 'save') {
+    void saveDocument(data)
+    return
+  }
+  if (kind === 'dirty') {
+    dirty.value = Boolean(data.dirty)
+    return
+  }
+  if (kind === 'failed') {
+    messages.showErrorMessage({
+      title: $gettext('The editor failed'),
+      desc: String(data.error || '')
+    })
+  }
+}
+
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+function resetState() {
+  error.value = ''
+  opened.value = false
+  dirty.value = false
+  currentPath.value = props.resource.path
+  currentName.value = props.resource.name
+}
+
+watch(() => props.resource.id, resetState)
+
+onBeforeRouteLeave(() => {
+  if (!dirty.value) return true
+  return window.confirm($gettext('You have unsaved changes. Leave anyway?'))
+})
+
+onMounted(() => {
+  window.addEventListener('message', onMessage)
+  window.addEventListener('beforeunload', beforeUnload)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('message', onMessage)
+  window.removeEventListener('beforeunload', beforeUnload)
+})
+</script>
+
+<style scoped>
+.ocp-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.ocp-host-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.ocp-host-message {
+  padding: 2rem;
+}
+.ocp-host-saving {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.25rem;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 0.875rem;
+}
+</style>

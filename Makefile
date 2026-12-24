@@ -1,6 +1,6 @@
 VERSION ?= dev
 
-.PHONY: build test vet fmt image up down
+.PHONY: build test vet fmt image up down web
 
 build:
 	mkdir -p dist
@@ -23,3 +23,6 @@ up: image
 
 down:
 	podman compose -f compose.yml down
+
+web:
+	cd web && pnpm install --frozen-lockfile && pnpm build

@@ -131,6 +131,20 @@ curl -k https://localhost:9200/ocp/apps/hello/
 
 To install an app by hand, copy its directory (with `ocp.json`) to `./data/apps/<id>/` and mark it `local:` or leave the stamp out. Write `release:<tag>` only if the updater should manage it.
 
+## OpenCloud web extension
+
+The `web/` directory is an OpenCloud web app that registers OCP tool apps as file handlers, so opening a supported file from OpenCloud Files starts the matching tool inside OpenCloud instead of downloading it. It maps doc/docx/odt/rtf to WordCraft, xls/xlsx/ods/csv/tsv to GridCraft, ppt/pptx/potx/ppsx to DeckCraft and pdf to PDFCraft.
+
+The extension embeds the OCP app in an iframe with `?host=parent`, reads the file bytes through the logged-in OpenCloud session and posts them to the app, then writes saves from the app back to the same WebDAV path. New files created by Save As or exports are written in the file's folder.
+
+```
+pnpm --dir web install
+pnpm --dir web build
+cp -r web/dist <opencloud-data>/web/assets/apps/ocp
+```
+
+Restart OpenCloud after installing or updating the extension so the web service picks up the new manifest. `web/dist` must end up as the directory `web/assets/apps/ocp` containing `manifest.json`.
+
 ## Dev
 
 ```
