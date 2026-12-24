@@ -119,6 +119,8 @@ additional_policies:
 
 `unprotected` is intentional: browsers load these static assets without an OIDC bearer header, and the backend exposes no user data. Server type apps later get their own routes and auth.
 
+OpenCloud applies its CSP to proxied responses too. Real browser apps such as WordCraft load WebAssembly, so `config/opencloud/csp.yaml` must carry `'''wasm-unsafe-eval'''` under `script-src` (restart OpenCloud after editing) or the browser refuses to compile the wasm module.
+
 Verify:
 
 ```

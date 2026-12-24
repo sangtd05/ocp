@@ -17,7 +17,7 @@ services:
       OCP_GITHUB_TOKEN: ${OCP_GITHUB_TOKEN:-}
     volumes:
       - ./data:/data
-      - ./deploy/sources.conf:/etc/ocp/sources.conf:ro
+      - ./deploy:/etc/ocp:ro
     networks:
       - opencloud
 
