@@ -186,6 +186,14 @@ function beforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = ''
 }
 
+function installFullscreenShell() {
+  document.body.classList.add('ocp-fullscreen-shell')
+}
+
+function removeFullscreenShell() {
+  document.body.classList.remove('ocp-fullscreen-shell')
+}
+
 function resetState() {
   error.value = ''
   opened.value = false
@@ -204,13 +212,34 @@ onBeforeRouteLeave(() => {
 onMounted(() => {
   window.addEventListener('message', onMessage)
   window.addEventListener('beforeunload', beforeUnload)
+  installFullscreenShell()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   window.removeEventListener('beforeunload', beforeUnload)
+  removeFullscreenShell()
 })
 </script>
+
+<style>
+body.ocp-fullscreen-shell #web-content-header {
+  display: none;
+}
+body.ocp-fullscreen-shell #web-content-main {
+  padding: 0;
+}
+body.ocp-fullscreen-shell #web-content-main .app-container {
+  border-radius: 0;
+}
+body.ocp-fullscreen-shell .app-content {
+  border: 0;
+  border-radius: 0;
+}
+body.ocp-fullscreen-shell #ocp {
+  border-radius: 0;
+}
+</style>
 
 <style scoped>
 .ocp-host {

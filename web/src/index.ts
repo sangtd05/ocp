@@ -12,6 +12,8 @@ const appFiles: Record<string, string[]> = {
   pdfcraft: ['pdf']
 }
 
+const defaultHandled = new Set(['docx', 'doc', 'odt', 'rtf', 'xlsx', 'xls', 'ods', 'csv', 'tsv', 'pptx', 'ppt', 'potx', 'ppsx'])
+
 export default defineWebApplication({
   setup() {
     const routes: RouteRecordRaw[] = [
@@ -37,7 +39,7 @@ export default defineWebApplication({
         .map((extension) => ({
           extension,
           routeName: applicationId,
-          hasPriority: true
+          hasPriority: defaultHandled.has(extension)
         }))
     }
 
