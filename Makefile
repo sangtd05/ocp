@@ -1,0 +1,25 @@
+VERSION ?= dev
+
+.PHONY: build test vet fmt image up down
+
+build:
+	mkdir -p dist
+	go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o dist/ocp ./cmd/ocp
+
+test:
+	go test ./...
+
+vet:
+	go vet ./...
+
+fmt:
+	gofmt -w .
+
+image:
+	OCP_VERSION=$(VERSION) podman compose -f compose.yml build
+
+up: image
+	OCP_VERSION=$(VERSION) podman compose -f compose.yml up -d
+
+down:
+	podman compose -f compose.yml down

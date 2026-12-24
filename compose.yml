@@ -1,0 +1,27 @@
+services:
+  ocp:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      args:
+        VERSION: ${OCP_VERSION:-dev}
+    image: localhost/ocp:${OCP_VERSION:-dev}
+    container_name: ocp
+    restart: unless-stopped
+    environment:
+      OCP_LISTEN: 0.0.0.0:8090
+      OCP_APPS_DIR: /data/apps
+      OCP_BACKUPS_DIR: /data/backups
+      OCP_SOURCES: /etc/ocp/sources.conf
+      OCP_UPDATE_INTERVAL: ${OCP_UPDATE_INTERVAL:-6h}
+      OCP_GITHUB_TOKEN: ${OCP_GITHUB_TOKEN:-}
+    volumes:
+      - ./data:/data
+      - ./deploy/sources.conf:/etc/ocp/sources.conf:ro
+    networks:
+      - opencloud
+
+networks:
+  opencloud:
+    external: true
+    name: opencloud-test_opencloud-net

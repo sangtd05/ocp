@@ -1,0 +1,31 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/ocp_linux_${arch} ./cmd/ocp
+          done
+          cd dist
+          sha256sum ocp_linux_* > checksums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ocp_linux_amd64
+            dist/ocp_linux_arm64
+            dist/checksums.txt

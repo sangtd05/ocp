@@ -1,0 +1,9 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "kind": "tool",
+  "description": "Example static OCP app",
+  "entry": "index.html",
+  "mimes": ["text/plain"]
+}

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hello OCP</title>
+</head>
+<body>
+<h1>Hello from OCP</h1>
+<script>
+fetch("/ocp/api/apps").then((r) => r.json()).then((data) => {
+  const pre = document.createElement("pre");
+  pre.textContent = JSON.stringify(data, null, 2);
+  document.body.appendChild(pre);
+});
+</script>
+</body>
+</html>

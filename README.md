@@ -1,0 +1,123 @@
+# OCP backend
+
+Backend for static OpenCloud provider tool apps. It serves each app as plain static files under one URL prefix, exposes a small registry API, and installs/updates apps from GitHub release assets without touching OpenCloud.
+
+OpenCloud stays responsible for auth and routing. The backend holds no secrets and no user data: it only serves static bundles and metadata that are public anyway.
+
+## Layout
+
+```
+cmd/ocp/                cli entrypoint (serve, update, version)
+internal/manifest/      ocp.json parsing and validation
+internal/registry/      scans the apps directory
+internal/server/        http handlers for api and static apps
+internal/updater/       GitHub release updater (digest verified, backups)
+deploy/Dockerfile       static binary image
+deploy/sources.conf     app id -> repo -> asset regex
+compose.yml             podman compose stack
+examples/hello/         minimal static app
+```
+
+## App format
+
+A static app is one directory containing `ocp.json` and its built web assets.
+
+```json
+{
+  "id": "drawio",
+  "name": "draw.io",
+  "version": "1.0.0",
+  "kind": "tool",
+  "description": "Diagram editor",
+  "entry": "index.html",
+  "mimes": ["application/x-drawio", "image/svg+xml"],
+  "icon": "icon.svg"
+}
+```
+
+Required fields: `id`, `name`, `version`. `kind` defaults to `tool` and must be `tool` for this backend. `entry` defaults to `index.html` and must be a relative path inside the app directory. `mimes` and `icon` are optional.
+
+Apps are served at `/ocp/apps/<id>/`. Requests for a missing path without a file extension that accept `text/html` fall back to the entry file, so client side routes work. Any path segment starting with a dot is refused, including `.ocp-release`.
+
+## API
+
+```
+GET /ocp/api/healthz        {"status":"ok","version":"..."}
+GET /ocp/api/apps           {"apps":[...]}
+GET /ocp/api/apps/<id>      {"app":{...}}
+```
+
+Each app entry contains the manifest fields plus `url` (`/ocp/apps/<id>/`) and `release` (the installed release stamp, empty when installed by hand).
+
+## Updating from GitHub releases
+
+Each line of `sources.conf` maps one app to a repo and an asset name regex:
+
+```
+drawio|sangtd05/drawio|^drawio-[0-9.]+\.zip$
+excalidraw|sangtd05/excalidraw|^excalidraw-[0-9.]+\.zip$
+```
+
+The updater picks the newest published, non-prerelease GitHub release with a matching asset, downloads it, verifies the sha256 digest GitHub reports for the asset, extracts it, validates `ocp.json` (`id` must match the source id, entry must exist), backs up the current directory, swaps the new one in, and writes `.ocp-release` with `release:<tag>`.
+
+- A release archive can wrap files in a top level folder; the updater finds the directory containing `ocp.json`.
+- Symlinks, absolute paths, `..` paths, and oversized archives are rejected.
+- Directories with no stamp or with a `local:` stamp are never replaced unless `--force` is given.
+- Backups go to `<backups-dir>/<id>/<timestamp>/`, keeping the newest 5 per app by default.
+- Static serving reads the directory on each request, so an updated app is live immediately with no restart.
+
+Commands:
+
+```
+ocp update --dry-run
+ocp update
+ocp update --force drawio
+```
+
+`ocp serve` also runs the same update check on an interval (`--update-interval`, default `6h`, `0` disables).
+
+GitHub API requests are unauthenticated unless `OCP_GITHUB_TOKEN` (or `--github-token`) is set. Public release assets need a digest in the API response; releases without one are refused.
+
+## Run
+
+The compose stack expects an existing OpenCloud compose network named `opencloud-test_opencloud-net` and joins the container to it.
+
+```
+podman compose -f compose.yml up -d --build
+```
+
+The container listens on `ocp:8090` inside that network and publishes no host port. Apps live in `./data/apps`, backups in `./data/backups`.
+
+Add the route to the OpenCloud proxy (`config/opencloud/proxy.yaml` in opencloud-compose, mounted to `/etc/opencloud/proxy.yaml`), then restart OpenCloud:
+
+```yaml
+additional_policies:
+  - name: default
+    routes:
+      - endpoint: /ocp
+        backend: http://ocp:8090
+        unprotected: true
+```
+
+`unprotected` is intentional: browsers load these static assets without an OIDC bearer header, and the backend exposes no user data. Server type apps later get their own routes and auth.
+
+Verify:
+
+```
+curl -k https://localhost:9200/ocp/api/healthz
+curl -k https://localhost:9200/ocp/api/apps
+curl -k https://localhost:9200/ocp/apps/hello/
+```
+
+To install an app by hand, copy its directory (with `ocp.json`) to `./data/apps/<id>/` and mark it `local:` or leave the stamp out. Write `release:<tag>` only if the updater should manage it.
+
+## Dev
+
+```
+go test ./...
+go vet ./...
+go build -o dist/ocp ./cmd/ocp
+./dist/ocp serve --listen 127.0.0.1:8090 --apps-dir ./data/apps --backups-dir ./data/backups --sources ./deploy/sources.conf
+```
+
+`VERSION` build arg sets the reported version. Tagging `v*` on GitHub builds linux amd64/arm64 binaries and checksums and attaches them to the release.
