@@ -64,6 +64,38 @@ let drawioXml = ''
 let drawioLoaded = false
 let drawioTimer: number | undefined
 
+const EXCALIDRAW_SCENE_KEY = 'ocp:excalidraw:scene'
+const EXCALIDRAW_LIGHT_BG = '#ffffff'
+const EXCALIDRAW_DARK_BG = '#121212'
+const darkScheme = window.matchMedia('(prefers-color-scheme: dark)')
+const browserDark = ref(darkScheme.matches)
+
+function themedExcalidrawAppState(source: Record<string, any> | undefined, dark: boolean): Record<string, any> {
+  const appState = { ...(source || {}) }
+  const current = typeof appState.viewBackgroundColor === 'string' ? appState.viewBackgroundColor.toLowerCase() : ''
+  if (!current || current === EXCALIDRAW_LIGHT_BG || current === EXCALIDRAW_DARK_BG) {
+    appState.viewBackgroundColor = dark ? EXCALIDRAW_DARK_BG : EXCALIDRAW_LIGHT_BG
+  }
+  appState.theme = dark ? 'dark' : 'light'
+  return appState
+}
+
+function updateStoredExcalidrawTheme(dark: boolean) {
+  try {
+    const raw = localStorage.getItem(EXCALIDRAW_SCENE_KEY)
+    if (!raw) return
+    const scene = JSON.parse(raw)
+    scene.appState = themedExcalidrawAppState(scene.appState, dark)
+    localStorage.setItem(EXCALIDRAW_SCENE_KEY, JSON.stringify(scene))
+  } catch {
+  }
+}
+
+function onColorSchemeChange(event: MediaQueryListEvent) {
+  if (unref(appId) === 'excalidraw') updateStoredExcalidrawTheme(event.matches)
+  browserDark.value = event.matches
+}
+
 const iframeSource = computed(() => {
   if (!unref(appId)) return ''
   if (unref(appId) === 'drawio') {
@@ -72,10 +104,14 @@ const iframeSource = computed(() => {
     url.searchParams.set('proto', 'json')
     url.searchParams.set('spin', '1')
     url.searchParams.set('modified', '1')
+    url.searchParams.set('dark', 'auto')
     return url.toString()
   }
   const url = new URL(`/ocp/apps/${unref(appId)}/`, window.location.origin)
   url.searchParams.set('host', 'parent')
+  if (unref(appId) === 'excalidraw') {
+    url.searchParams.set('theme', browserDark.value ? 'dark' : 'light')
+  }
   const author = userStore.user?.displayName || userStore.user?.onPremisesSamAccountName
   if (author) url.searchParams.set('author', author)
   return url.toString()
@@ -126,18 +162,18 @@ function seedExcalidraw(bytes: ArrayBuffer) {
     const doc = JSON.parse(new TextDecoder().decode(bytes))
     const scene = {
       elements: Array.isArray(doc.elements) ? doc.elements : [],
-      appState: doc.appState && typeof doc.appState === 'object' ? doc.appState : {},
+      appState: themedExcalidrawAppState(doc.appState, browserDark.value),
       files: doc.files && typeof doc.files === 'object' ? doc.files : {}
     }
-    localStorage.setItem('ocp:excalidraw:scene', JSON.stringify(scene))
+    localStorage.setItem(EXCALIDRAW_SCENE_KEY, JSON.stringify(scene))
   } catch {
-    localStorage.removeItem('ocp:excalidraw:scene')
+    localStorage.removeItem(EXCALIDRAW_SCENE_KEY)
   }
 }
 
 async function saveExcalidraw() {
   let scene: Record<string, any> = { elements: [], appState: {}, files: {} }
-  const raw = localStorage.getItem('ocp:excalidraw:scene')
+  const raw = localStorage.getItem(EXCALIDRAW_SCENE_KEY)
   if (raw) {
     try {
       scene = JSON.parse(raw)
@@ -170,7 +206,7 @@ function onFrameLoad() {
 }
 
 function onStorage(event: StorageEvent) {
-  if (event.key === 'ocp:excalidraw:scene' && unref(appId) === 'excalidraw' && showFrame.value) {
+  if (event.key === EXCALIDRAW_SCENE_KEY && unref(appId) === 'excalidraw' && showFrame.value) {
     dirty.value = true
   }
 }
@@ -203,13 +239,15 @@ function handleDrawioMessage(raw: unknown) {
   if (data.event === 'save') {
     if (drawioTimer) window.clearTimeout(drawioTimer)
     drawioTimer = undefined
-    void saveDrawio(String(data.xml || ''))
+    drawioXml = String(data.xml || '')
+    void saveDrawio(drawioXml)
     return
   }
   if (data.event === 'autosave') {
     dirty.value = true
     if (drawioTimer) window.clearTimeout(drawioTimer)
     const xml = String(data.xml || '')
+    drawioXml = xml
     drawioTimer = window.setTimeout(() => {
       drawioTimer = undefined
       void saveDrawio(xml)
@@ -372,6 +410,7 @@ onMounted(() => {
   window.addEventListener('message', onMessage)
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('storage', onStorage)
+  darkScheme.addEventListener('change', onColorSchemeChange)
   installFullscreenShell()
   if (deferredFrame.value) void openDocument()
 })
@@ -380,6 +419,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   window.removeEventListener('beforeunload', beforeUnload)
   window.removeEventListener('storage', onStorage)
+  darkScheme.removeEventListener('change', onColorSchemeChange)
   if (drawioTimer) window.clearTimeout(drawioTimer)
   removeFullscreenShell()
 })
