@@ -36,8 +36,6 @@
             <th>ID</th>
             <th>Version</th>
             <th>Installed release</th>
-            <th>Latest release</th>
-            <th>Update status</th>
             <th></th>
           </tr>
         </thead>
@@ -50,11 +48,6 @@
             <td class="ocp-mono">{{ app.id }}</td>
             <td class="ocp-mono">{{ app.version || '—' }}</td>
             <td class="ocp-mono">{{ app.release || 'local build' }}</td>
-            <td class="ocp-mono">{{ app.latest_tag || '—' }}</td>
-            <td>
-              <span class="ocp-badge" :class="statusClass(app)">{{ statusLabel(app) }}</span>
-              <div v-if="app.update_error" class="ocp-row-error">{{ app.update_error }}</div>
-            </td>
             <td class="ocp-action-cell">
               <button
                 v-if="app.update_available"
@@ -110,25 +103,6 @@ const error = ref('')
 const notice = ref('')
 
 const updatableIds = computed(() => apps.value.filter((app) => app.update_available).map((app) => app.id))
-
-function presentStatus(app: InstalledApp): string {
-  return app.update_status || 'unknown'
-}
-
-function statusClass(app: InstalledApp): string {
-  return `status-${presentStatus(app)}`
-}
-
-function statusLabel(app: InstalledApp): string {
-  switch (presentStatus(app)) {
-    case 'available': return 'Update available'
-    case 'up-to-date': return 'Up to date'
-    case 'local': return 'Local build'
-    case 'untracked': return 'No update source'
-    case 'error': return 'Check failed'
-    default: return 'Not checked'
-  }
-}
 
 const { httpAuthenticated: http } = useClientService()
 
