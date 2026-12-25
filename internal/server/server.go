@@ -11,16 +11,21 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/sangtd05/ocp/internal/manifest"
 	"github.com/sangtd05/ocp/internal/registry"
+	"github.com/sangtd05/ocp/internal/updater"
 )
 
 type Server struct {
-	AppsDir  string
-	BasePath string
-	Version  string
-	Logger   *slog.Logger
+	AppsDir     string
+	BasePath    string
+	Version     string
+	Logger      *slog.Logger
+	Updater     *updater.Updater
+	SourcesPath string
+	updateMu    sync.Mutex
 }
 
 func New(appsDir, basePath, version string, logger *slog.Logger) *Server {
@@ -49,6 +54,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+b+"/api/healthz", s.handleHealth)
 	mux.HandleFunc("GET "+b+"/api/apps", s.handleApps)
 	mux.HandleFunc("GET "+b+"/api/apps/{id}", s.handleApp)
+	mux.HandleFunc("GET "+b+"/api/updates/check", s.handleUpdateCheck)
+	mux.HandleFunc("POST "+b+"/api/updates/apply", s.handleUpdateApply)
 	mux.HandleFunc("GET "+b+"/apps/{id}", s.handleAppRedirect)
 	mux.HandleFunc("GET "+b+"/apps/{id}/{path...}", s.handleStatic)
 	return mux

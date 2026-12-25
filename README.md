@@ -58,7 +58,11 @@ Apps are served at `/ocp/apps/<id>/`. Requests for a missing path without a file
 GET /ocp/api/healthz        {"status":"ok","version":"..."}
 GET /ocp/api/apps           {"apps":[...]}
 GET /ocp/api/apps/<id>      {"app":{...}}
+GET /ocp/api/updates/check  {"apps":[...]} with latest release and update status
+POST /ocp/api/updates/apply {"ids":["..."],"all":false,"force":false} -> {"results":[...]}
 ```
+
+The update endpoints require the `X-Remote-User` header injected by the protected OpenCloud proxy route.
 
 Each app entry contains the manifest fields plus `url` (`/ocp/apps/<id>/`) and `release` (the installed release stamp, empty when installed by hand).
 
@@ -112,12 +116,16 @@ Add the route to the OpenCloud proxy (`config/opencloud/proxy.yaml` in opencloud
 additional_policies:
   - name: default
     routes:
-      - endpoint: /ocp
+      - endpoint: /ocp/api
+        backend: http://ocp:8090
+        remote_user_header: X-Remote-User
+        skip_x_access_token: true
+      - endpoint: /ocp/apps
         backend: http://ocp:8090
         unprotected: true
 ```
 
-`unprotected` is intentional: browsers load these static assets without an OIDC bearer header, and the backend exposes no user data. Server type apps later get their own routes and auth.
+The API route is protected by OpenCloud authentication so only logged-in users can check for and apply updates. Static apps stay unprotected because browsers load their assets without an OIDC bearer header and they expose no user data.
 
 OpenCloud applies its CSP to proxied responses too. Real browser apps such as WordCraft load WebAssembly, so `config/opencloud/csp.yaml` must carry `'''wasm-unsafe-eval'''` under `script-src` (restart OpenCloud after editing) or the browser refuses to compile the wasm module.
 
@@ -136,6 +144,8 @@ To install an app by hand, copy its directory (with `ocp.json`) to `./data/apps/
 The `web/` directory is an OpenCloud web app that registers OCP tool apps as file handlers, so opening a supported file from OpenCloud Files starts the matching tool inside OpenCloud instead of downloading it. It maps doc/docx/odt/rtf to WordCraft, xls/xlsx/ods/csv/tsv to GridCraft, ppt/pptx/potx/ppsx to DeckCraft and pdf to PDFCraft. The OCP handlers are the default for all mapped formats except pdf; OpenCloud's built-in pdf viewer stays the default for pdf and PDFCraft is only offered as an alternative action.
 
 While active, the extension route hides the OpenCloud top bar and lets the tool fill the viewport. Combined with OpenCloud's `WEB_OPTION_OPEN_FILES_IN_NEW_TAB=true` option, clicking a file opens a dedicated full-screen editor tab.
+
+The extension also adds an OCP application menu entry at `/ocp/manage` that lists installed OCP apps with their versions, installed release and latest available release. It provides Check for updates, per-app Update and Update all actions backed by `/ocp/api/updates/check` and `/ocp/api/updates/apply`.
 
 The extension also adds Files New menu entries for docx, xlsx, pptx, drawio and excalidraw. OpenCloud creates an empty file and the extension immediately writes a bundled blank template, then opens the matching tool. Drawio uses its embed JSON protocol; Excalidraw bridges through its `ocp:excalidraw:scene` localStorage scene and Ctrl+S saves through the host.
 

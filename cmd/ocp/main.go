@@ -76,6 +76,8 @@ func runServe(args []string) error {
 	u.KeepBackups = *keepBackups
 	u.Logger = logger
 	srv := server.New(*appsDir, *basePath, version, logger)
+	srv.Updater = u
+	srv.SourcesPath = *sourcesPath
 	httpSrv := &http.Server{
 		Addr:              *listen,
 		Handler:           srv.Handler(),
