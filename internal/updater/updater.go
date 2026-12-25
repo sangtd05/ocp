@@ -280,6 +280,11 @@ func extractZip(archive, dest string) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	var total uint64
 	for _, f := range zr.File {
 		name := f.Name
@@ -293,12 +298,17 @@ func extractZip(archive, dest string) error {
 		if clean == ".." || strings.HasPrefix(clean, "../") {
 			return fmt.Errorf("archive path escapes root %q", name)
 		}
+		if clean == "." {
+			if f.FileInfo().IsDir() {
+				continue
+			}
+			return fmt.Errorf("invalid archive path %q", name)
+		}
 		if f.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("archive symlink not allowed %q", name)
 		}
-		target := filepath.Join(dest, filepath.FromSlash(clean))
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := root.MkdirAll(filepath.FromSlash(clean), 0o755); err != nil {
 				return err
 			}
 			continue
@@ -310,14 +320,16 @@ func extractZip(archive, dest string) error {
 		if total > maxUncompressedBytes {
 			return errors.New("archive too large when extracted")
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
+		if dir := path.Dir(clean); dir != "." {
+			if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
+				return err
+			}
 		}
 		rc, err := f.Open()
 		if err != nil {
 			return err
 		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		out, err := root.OpenFile(filepath.FromSlash(clean), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
 			rc.Close()
 			return err
