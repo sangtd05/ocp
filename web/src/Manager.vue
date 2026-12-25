@@ -76,6 +76,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useClientService } from '@opencloud-eu/web-pkg'
 
 interface InstalledApp {
   id: string
@@ -129,23 +130,21 @@ function statusLabel(app: InstalledApp): string {
   }
 }
 
-async function readError(res: Response): Promise<string> {
-  try {
-    const data = await res.json()
-    if (data && typeof data.error === 'string') return data.error
-  } catch {
-  }
-  return `Request failed: ${res.status}`
+const { httpAuthenticated: http } = useClientService()
+
+function errorMessage(e: unknown): string {
+  const err = e as { response?: { data?: { error?: string }; status?: number }; message?: string }
+  return err?.response?.data?.error || err?.message || String(e)
 }
 
-async function fetchJSON(url: string, init?: RequestInit): Promise<any> {
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json', ...(init?.headers || {}) },
-    ...init
-  })
-  if (!res.ok) throw new Error(await readError(res))
-  return await res.json()
+async function getJSON(url: string): Promise<any> {
+  const res = await http.get(url)
+  return res.data
+}
+
+async function postJSON(url: string, body: unknown): Promise<any> {
+  const res = await http.post(url, body)
+  return res.data
 }
 
 async function loadApps(): Promise<void> {
@@ -153,13 +152,13 @@ async function loadApps(): Promise<void> {
   error.value = ''
   notice.value = ''
   try {
-    const data = await fetchJSON('/ocp/api/apps')
+    const data = await getJSON('/ocp/api/apps')
     apps.value = (data.apps || []).map((app: InstalledApp) => ({
       ...app,
       update_status: app.update_status || 'unknown'
     }))
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = errorMessage(e)
   } finally {
     loading.value = false
   }
@@ -170,7 +169,7 @@ async function checkUpdates(silent = false): Promise<void> {
   error.value = ''
   if (!silent) notice.value = ''
   try {
-    const data = await fetchJSON('/ocp/api/updates/check')
+    const data = await getJSON('/ocp/api/updates/check')
     apps.value = data.apps || []
     if (!silent) {
       const available = updatableIds.value.length
@@ -179,7 +178,7 @@ async function checkUpdates(silent = false): Promise<void> {
         : `Checked ${apps.value.length} apps: everything is up to date.`
     }
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = errorMessage(e)
   } finally {
     checking.value = false
   }
@@ -191,11 +190,7 @@ async function updateApps(ids: string[]): Promise<void> {
   error.value = ''
   notice.value = ''
   try {
-    const data = await fetchJSON('/ocp/api/updates/apply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids })
-    })
+    const data = await postJSON('/ocp/api/updates/apply', { ids })
     const results: UpdateResult[] = data.results || []
     const updated = results.filter((r) => r.status === 'updated')
     const failed = results.filter((r) => r.error || r.status === 'error')
@@ -208,7 +203,7 @@ async function updateApps(ids: string[]): Promise<void> {
     await loadApps()
     await checkUpdates(true)
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = errorMessage(e)
   } finally {
     updating.value = null
   }
