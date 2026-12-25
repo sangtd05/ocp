@@ -5,8 +5,11 @@ import { computed } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
 import App from './App.vue'
 import Manager from './Manager.vue'
+import ocpIcon from './assets/ocp-icon.svg?url'
 
 const applicationId = 'ocp'
+const APP_ICON = { src: ocpIcon }
+const APP_COLOR = '#0b5fff'
 
 const appFiles: Record<string, string[]> = {
   wordcraft: ['docx', 'doc', 'odt', 'rtf'],
@@ -57,8 +60,8 @@ export default defineWebApplication({
           id: `app.${applicationId}.menuItem`,
           type: 'appMenuItem',
           label: () => 'OCP',
-          color: '#0b5fff',
-          icon: 'folder-2',
+          color: APP_COLOR,
+          icon: APP_ICON,
           path: urlJoin(applicationId, 'manage'),
           priority: 20
         }
@@ -69,8 +72,8 @@ export default defineWebApplication({
     const appInfo: ApplicationInformation = {
       id: applicationId,
       name: 'OCP',
-      icon: 'folder-2',
-      color: '#0b5fff',
+      icon: APP_ICON,
+      color: APP_COLOR,
       extensions: Object.values(appFiles)
         .flat()
         .map((extension) => {
