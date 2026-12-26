@@ -4,6 +4,8 @@ Backend for static OpenCloud provider tool apps. It serves each app as plain sta
 
 OpenCloud stays responsible for auth and routing. The backend holds no secrets and no user data: it only serves static bundles and metadata that are public anyway.
 
+![Screenshot](picture.png)
+
 ## Layout
 
 ```
