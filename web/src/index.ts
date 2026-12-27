@@ -1,10 +1,7 @@
 import { AppWrapperRoute, defineWebApplication } from '@opencloud-eu/web-pkg'
-import type { ApplicationInformation, AppMenuItemExtension, Extension } from '@opencloud-eu/web-pkg'
-import { urlJoin } from '@opencloud-eu/web-client'
-import { computed } from 'vue'
+import type { ApplicationInformation } from '@opencloud-eu/web-pkg'
 import type { RouteRecordRaw } from 'vue-router'
 import App from './App.vue'
-import Manager from './Manager.vue'
 import ocpIcon from './assets/ocp-icon.svg?url'
 
 const applicationId = 'ocp'
@@ -34,15 +31,6 @@ export default defineWebApplication({
   setup() {
     const routes: RouteRecordRaw[] = [
       {
-        name: 'ocp-manage',
-        path: '/manage',
-        component: Manager,
-        meta: {
-          authContext: 'user',
-          title: 'OCP apps'
-        }
-      },
-      {
         name: applicationId,
         path: '/:driveAliasAndItem(.*)?',
         component: AppWrapperRoute(App, { applicationId }),
@@ -53,21 +41,6 @@ export default defineWebApplication({
         }
       }
     ]
-
-    const extensions = computed<Extension[]>(() => {
-      const menuItems: AppMenuItemExtension[] = [
-        {
-          id: `app.${applicationId}.menuItem`,
-          type: 'appMenuItem',
-          label: () => 'OCP',
-          color: APP_COLOR,
-          icon: APP_ICON,
-          path: urlJoin(applicationId, 'manage'),
-          priority: 20
-        }
-      ]
-      return [...menuItems]
-    })
 
     const appInfo: ApplicationInformation = {
       id: applicationId,
@@ -96,8 +69,7 @@ export default defineWebApplication({
 
     return {
       appInfo,
-      routes,
-      extensions
+      routes
     }
   }
 })
