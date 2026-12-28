@@ -70,11 +70,26 @@ const EXCALIDRAW_DARK_BG = '#121212'
 const darkScheme = window.matchMedia('(prefers-color-scheme: dark)')
 const browserDark = ref(darkScheme.matches)
 
+function backgroundColorLuminance(value: string): number | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
+  if (!hex) return null
+  const raw = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1]
+  const r = parseInt(raw.slice(0, 2), 16) / 255
+  const g = parseInt(raw.slice(2, 4), 16) / 255
+  const b = parseInt(raw.slice(4, 6), 16) / 255
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 function themedExcalidrawAppState(source: Record<string, any> | undefined, dark: boolean): Record<string, any> {
   const appState = { ...(source || {}) }
-  const current = typeof appState.viewBackgroundColor === 'string' ? appState.viewBackgroundColor.toLowerCase() : ''
-  if (!current || current === EXCALIDRAW_LIGHT_BG || current === EXCALIDRAW_DARK_BG) {
+  const current = typeof appState.viewBackgroundColor === 'string' ? appState.viewBackgroundColor.trim().toLowerCase() : ''
+  const luminance = backgroundColorLuminance(current)
+  if (luminance === null) {
     appState.viewBackgroundColor = dark ? EXCALIDRAW_DARK_BG : EXCALIDRAW_LIGHT_BG
+  } else if (dark && luminance > 0.5) {
+    appState.viewBackgroundColor = EXCALIDRAW_DARK_BG
+  } else if (!dark && luminance < 0.35) {
+    appState.viewBackgroundColor = EXCALIDRAW_LIGHT_BG
   }
   appState.theme = dark ? 'dark' : 'light'
   return appState
