@@ -65,51 +65,6 @@ let drawioLoaded = false
 let drawioTimer: number | undefined
 
 const EXCALIDRAW_SCENE_KEY = 'ocp:excalidraw:scene'
-const EXCALIDRAW_LIGHT_BG = '#ffffff'
-const EXCALIDRAW_DARK_BG = '#121212'
-const darkScheme = window.matchMedia('(prefers-color-scheme: dark)')
-const browserDark = ref(darkScheme.matches)
-
-function backgroundColorLuminance(value: string): number | null {
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
-  if (!hex) return null
-  const raw = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1]
-  const r = parseInt(raw.slice(0, 2), 16) / 255
-  const g = parseInt(raw.slice(2, 4), 16) / 255
-  const b = parseInt(raw.slice(4, 6), 16) / 255
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-function themedExcalidrawAppState(source: Record<string, any> | undefined, dark: boolean): Record<string, any> {
-  const appState = { ...(source || {}) }
-  const current = typeof appState.viewBackgroundColor === 'string' ? appState.viewBackgroundColor.trim().toLowerCase() : ''
-  const luminance = backgroundColorLuminance(current)
-  if (luminance === null) {
-    appState.viewBackgroundColor = dark ? EXCALIDRAW_DARK_BG : EXCALIDRAW_LIGHT_BG
-  } else if (dark && luminance > 0.5) {
-    appState.viewBackgroundColor = EXCALIDRAW_DARK_BG
-  } else if (!dark && luminance < 0.35) {
-    appState.viewBackgroundColor = EXCALIDRAW_LIGHT_BG
-  }
-  appState.theme = dark ? 'dark' : 'light'
-  return appState
-}
-
-function updateStoredExcalidrawTheme(dark: boolean) {
-  try {
-    const raw = localStorage.getItem(EXCALIDRAW_SCENE_KEY)
-    if (!raw) return
-    const scene = JSON.parse(raw)
-    scene.appState = themedExcalidrawAppState(scene.appState, dark)
-    localStorage.setItem(EXCALIDRAW_SCENE_KEY, JSON.stringify(scene))
-  } catch {
-  }
-}
-
-function onColorSchemeChange(event: MediaQueryListEvent) {
-  if (unref(appId) === 'excalidraw') updateStoredExcalidrawTheme(event.matches)
-  browserDark.value = event.matches
-}
 
 const iframeSource = computed(() => {
   if (!unref(appId)) return ''
@@ -119,14 +74,10 @@ const iframeSource = computed(() => {
     url.searchParams.set('proto', 'json')
     url.searchParams.set('spin', '1')
     url.searchParams.set('modified', '1')
-    url.searchParams.set('dark', 'auto')
     return url.toString()
   }
   const url = new URL(`/ocp/apps/${unref(appId)}/`, window.location.origin)
   url.searchParams.set('host', 'parent')
-  if (unref(appId) === 'excalidraw') {
-    url.searchParams.set('theme', browserDark.value ? 'dark' : 'light')
-  }
   const author = userStore.user?.displayName || userStore.user?.onPremisesSamAccountName
   if (author) url.searchParams.set('author', author)
   return url.toString()
@@ -177,7 +128,7 @@ function seedExcalidraw(bytes: ArrayBuffer) {
     const doc = JSON.parse(new TextDecoder().decode(bytes))
     const scene = {
       elements: Array.isArray(doc.elements) ? doc.elements : [],
-      appState: themedExcalidrawAppState(doc.appState, browserDark.value),
+      appState: doc.appState && typeof doc.appState === 'object' ? doc.appState : {},
       files: doc.files && typeof doc.files === 'object' ? doc.files : {}
     }
     localStorage.setItem(EXCALIDRAW_SCENE_KEY, JSON.stringify(scene))
@@ -425,7 +376,6 @@ onMounted(() => {
   window.addEventListener('message', onMessage)
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('storage', onStorage)
-  darkScheme.addEventListener('change', onColorSchemeChange)
   installFullscreenShell()
   if (deferredFrame.value) void openDocument()
 })
@@ -434,7 +384,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   window.removeEventListener('beforeunload', beforeUnload)
   window.removeEventListener('storage', onStorage)
-  darkScheme.removeEventListener('change', onColorSchemeChange)
   if (drawioTimer) window.clearTimeout(drawioTimer)
   removeFullscreenShell()
 })
