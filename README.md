@@ -178,3 +178,7 @@ podman run -d --name ocp --network opencloud-net \
   -v /srv/ocp/data:/data -v /srv/ocp/deploy:/etc/ocp:ro \
   ghcr.io/sangtd05/ocp:v0.3.0
 ```
+
+## License
+
+Apache-2.0. See `LICENSE`.
