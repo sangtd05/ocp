@@ -74,6 +74,7 @@ const iframeSource = computed(() => {
     url.searchParams.set('proto', 'json')
     url.searchParams.set('spin', '1')
     url.searchParams.set('modified', '1')
+    url.searchParams.set('dark', 'auto')
     return url.toString()
   }
   const url = new URL(`/ocp/apps/${unref(appId)}/`, window.location.origin)
