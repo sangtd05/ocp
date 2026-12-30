@@ -9,20 +9,13 @@ const APP_ICON = { src: ocpIcon }
 const APP_COLOR = '#0b5fff'
 
 const appFiles: Record<string, string[]> = {
-  wordcraft: ['docx', 'doc', 'odt', 'rtf'],
-  gridcraft: ['xlsx', 'xls', 'ods', 'csv', 'tsv'],
-  deckcraft: ['pptx', 'ppt', 'potx', 'ppsx'],
-  pdfcraft: ['pdf'],
   drawio: ['drawio'],
   excalidraw: ['excalidraw']
 }
 
-const defaultHandled = new Set(['docx', 'doc', 'odt', 'rtf', 'xlsx', 'xls', 'ods', 'csv', 'tsv', 'pptx', 'ppt', 'potx', 'ppsx', 'drawio', 'excalidraw'])
+const defaultHandled = new Set(['drawio', 'excalidraw'])
 
 const newFileMenus: Record<string, { menuTitle: string; defaultName: string }> = {
-  docx: { menuTitle: 'Word document', defaultName: 'New document' },
-  xlsx: { menuTitle: 'Spreadsheet', defaultName: 'New spreadsheet' },
-  pptx: { menuTitle: 'Presentation', defaultName: 'New presentation' },
   drawio: { menuTitle: 'diagram', defaultName: 'New diagram' },
   excalidraw: { menuTitle: 'Excalidraw drawing', defaultName: 'New drawing' }
 }
