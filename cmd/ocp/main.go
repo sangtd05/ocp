@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -61,19 +60,16 @@ func runServe(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	listen := flags.String("listen", env("OCP_LISTEN", "127.0.0.1:8090"), "listen address")
 	appsDir := flags.String("apps-dir", env("OCP_APPS_DIR", "/data/apps"), "apps directory")
-	backupsDir := flags.String("backups-dir", env("OCP_BACKUPS_DIR", "/data/backups"), "backups directory")
 	basePath := flags.String("base-path", env("OCP_BASE_PATH", "/ocp"), "url base path")
 	sourcesPath := flags.String("sources", env("OCP_SOURCES", "/etc/ocp/sources.conf"), "sources file")
 	updateInterval := flags.Duration("update-interval", envDuration("OCP_UPDATE_INTERVAL", 6*time.Hour), "update check interval, 0 disables")
 	githubToken := flags.String("github-token", os.Getenv("OCP_GITHUB_TOKEN"), "github token")
-	keepBackups := flags.Int("keep-backups", envInt("OCP_KEEP_BACKUPS", 5), "backups kept per app")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	u := updater.New(*appsDir, *backupsDir)
+	u := updater.New(*appsDir)
 	u.Token = *githubToken
-	u.KeepBackups = *keepBackups
 	u.Logger = logger
 	srv := server.New(*appsDir, *basePath, version, logger)
 	srv.Updater = u
@@ -136,12 +132,10 @@ func runScheduledUpdates(ctx context.Context, u *updater.Updater, sourcesPath st
 func runUpdate(args []string) error {
 	flags := flag.NewFlagSet("update", flag.ContinueOnError)
 	appsDir := flags.String("apps-dir", env("OCP_APPS_DIR", "/data/apps"), "apps directory")
-	backupsDir := flags.String("backups-dir", env("OCP_BACKUPS_DIR", "/data/backups"), "backups directory")
 	sourcesPath := flags.String("sources", env("OCP_SOURCES", "/etc/ocp/sources.conf"), "sources file")
 	dryRun := flags.Bool("dry-run", false, "show updates without installing")
 	force := flags.Bool("force", false, "replace local builds")
 	githubToken := flags.String("github-token", os.Getenv("OCP_GITHUB_TOKEN"), "github token")
-	keepBackups := flags.Int("keep-backups", envInt("OCP_KEEP_BACKUPS", 5), "backups kept per app")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -164,9 +158,8 @@ func runUpdate(args []string) error {
 			selected = append(selected, src)
 		}
 	}
-	u := updater.New(*appsDir, *backupsDir)
+	u := updater.New(*appsDir)
 	u.Token = *githubToken
-	u.KeepBackups = *keepBackups
 	u.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	opts := updater.Options{DryRun: *dryRun, Force: *force}
 	ctx := context.Background()
@@ -210,18 +203,6 @@ func env(key, fallback string) string {
 		return value
 	}
 	return fallback
-}
-
-func envInt(key string, fallback int) int {
-	value := os.Getenv(key)
-	if value == "" {
-		return fallback
-	}
-	n, err := strconv.Atoi(value)
-	if err != nil {
-		return fallback
-	}
-	return n
 }
 
 func envDuration(key string, fallback time.Duration) time.Duration {

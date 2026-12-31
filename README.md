@@ -13,7 +13,7 @@ cmd/ocp/                cli entrypoint (serve, update, version)
 internal/manifest/      ocp.json parsing and validation
 internal/registry/      scans the apps directory
 internal/server/        http handlers for api and static apps
-internal/updater/       GitHub release updater (digest verified, backups)
+internal/updater/       GitHub release updater (digest verified)
 deploy/Dockerfile       static binary image
 deploy/sources.conf     app id -> repo -> asset regex
 compose.yml             podman compose stack
@@ -81,13 +81,13 @@ The optional fourth field carries metadata used when the release archive has no 
 
 Upstream release archives can be installed straight from the project's GitHub release when it publishes a ready static web build (for example the Craft apps ship `wordcraft-web-<version>.zip` with `index.html` at the root of a single folder). The updater then writes an `ocp.json` into the archive before installing, including the `release` block so the installed app keeps updating from the same repo on its own.
 
-The updater picks the newest published, non-prerelease GitHub release with a matching asset, downloads it, verifies the sha256 digest GitHub reports for the asset, extracts it, validates `ocp.json` (`id` must match the source id, entry must exist), backs up the current directory, swaps the new one in, and writes `.ocp-release` with `release:<tag>`.
+The updater picks the newest published, non-prerelease GitHub release with a matching asset, downloads it, verifies the sha256 digest GitHub reports for the asset, extracts it, validates `ocp.json` (`id` must match the source id, entry must exist), swaps the new directory in place of the old one and deletes the old directory, and writes `.ocp-release` with `release:<tag>`.
 
 - Sources come from `sources.conf` plus the `release` block of installed app manifests; a manifest source wins over a `sources.conf` line with the same id.
 - A release archive can wrap files in a top level folder; the updater finds the directory containing `ocp.json`, or for upstream archives the directory containing the entry file.
 - Symlinks, absolute paths, `..` paths, and oversized archives are rejected.
 - Directories with no stamp or with a `local:` stamp are never replaced unless `--force` is given.
-- Backups go to `<backups-dir>/<id>/<timestamp>/`, keeping the newest 5 per app by default.
+- No backups are kept; the previous version is deleted after the new one is swapped in.
 - Static serving reads the directory on each request, so an updated app is live immediately with no restart.
 
 Commands:
@@ -110,7 +110,7 @@ The compose stack expects an existing OpenCloud compose network named `opencloud
 podman compose -f compose.yml up -d --build --force-recreate
 ```
 
-The container listens on `ocp:8090` inside that network and publishes no host port. Apps live in `./data/apps`, backups in `./data/backups`.
+The container listens on `ocp:8090` inside that network and publishes no host port. Apps live in `./data/apps`.
 
 Add the route to the OpenCloud proxy (`config/opencloud/proxy.yaml` in opencloud-compose, mounted to `/etc/opencloud/proxy.yaml`), then restart OpenCloud:
 
@@ -167,7 +167,7 @@ Restart OpenCloud after installing or updating the extension so the web service 
 go test ./...
 go vet ./...
 go build -o dist/ocp ./cmd/ocp
-./dist/ocp serve --listen 127.0.0.1:8090 --apps-dir ./data/apps --backups-dir ./data/backups --sources ./deploy/sources.conf
+./dist/ocp serve --listen 127.0.0.1:8090 --apps-dir ./data/apps --sources ./deploy/sources.conf
 ```
 
 `VERSION` build arg sets the reported version. Tagging `v*` on GitHub builds linux amd64/arm64 binaries and checksums, builds the OpenCloud web extension zip, and pushes a multi-arch container image to `ghcr.io/sangtd05/ocp:<tag>` (also `:latest`). The image contains only the OCP backend; the OpenCloud web extension is attached to the release as `ocp-web-<tag>.zip` and still needs to be placed in OpenCloud's web apps directory.

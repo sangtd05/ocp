@@ -57,25 +57,21 @@ type Release struct {
 }
 
 type Updater struct {
-	AppsDir     string
-	BackupsDir  string
-	Client      *http.Client
-	APIBase     string
-	Token       string
-	KeepBackups int
-	Logger      *slog.Logger
-	Now         func() time.Time
+	AppsDir string
+	Client  *http.Client
+	APIBase string
+	Token   string
+	Logger  *slog.Logger
+	Now     func() time.Time
 }
 
-func New(appsDir, backupsDir string) *Updater {
+func New(appsDir string) *Updater {
 	return &Updater{
-		AppsDir:     appsDir,
-		BackupsDir:  backupsDir,
-		Client:      &http.Client{Timeout: 10 * time.Minute},
-		APIBase:     "https://api.github.com",
-		KeepBackups: 5,
-		Logger:      slog.Default(),
-		Now:         time.Now,
+		AppsDir: appsDir,
+		Client:  &http.Client{Timeout: 10 * time.Minute},
+		APIBase: "https://api.github.com",
+		Logger:  slog.Default(),
+		Now:     time.Now,
 	}
 }
 
@@ -206,26 +202,23 @@ func (u *Updater) UpdateApp(ctx context.Context, src Source, opts Options) (Resu
 	if err != nil {
 		return res, err
 	}
-	backupPath := ""
+	oldDir := ""
 	if exists {
-		backupPath, err = u.backupApp(src.ID, appDir)
-		if err != nil {
-			return res, err
-		}
-		if err := os.RemoveAll(appDir); err != nil {
+		oldDir = filepath.Join(stage, "old")
+		if err := os.Rename(appDir, oldDir); err != nil {
 			return res, err
 		}
 	}
 	if err := os.Rename(root, appDir); err != nil {
-		if backupPath != "" {
-			_ = restoreDir(backupPath, appDir)
+		if oldDir != "" {
+			_ = os.Rename(oldDir, appDir)
 		}
 		return res, fmt.Errorf("install: %w", err)
 	}
 	if err := registry.WriteStamp(appDir, "release:"+rel.Tag); err != nil {
-		if backupPath != "" {
-			_ = os.RemoveAll(appDir)
-			_ = restoreDir(backupPath, appDir)
+		_ = os.RemoveAll(appDir)
+		if oldDir != "" {
+			_ = os.Rename(oldDir, appDir)
 		}
 		return res, fmt.Errorf("write stamp: %w", err)
 	}
@@ -456,94 +449,4 @@ func shallowest(paths []string) string {
 		return sorted[i] < sorted[j]
 	})
 	return sorted[0]
-}
-
-func (u *Updater) backupApp(id, appDir string) (string, error) {
-	base := filepath.Join(u.BackupsDir, id)
-	if err := os.MkdirAll(base, 0o755); err != nil {
-		return "", err
-	}
-	ts := u.Now().UTC().Format("20060102-150405")
-	dst := filepath.Join(base, ts)
-	for i := 1; ; i++ {
-		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
-			break
-		}
-		dst = filepath.Join(base, fmt.Sprintf("%s-%d", ts, i))
-	}
-	if err := copyDir(appDir, dst); err != nil {
-		return "", err
-	}
-	u.pruneBackups(base)
-	return dst, nil
-}
-
-func (u *Updater) pruneBackups(base string) {
-	if u.KeepBackups <= 0 {
-		return
-	}
-	entries, err := os.ReadDir(base)
-	if err != nil {
-		return
-	}
-	var names []string
-	for _, e := range entries {
-		if e.IsDir() {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-	for len(names) > u.KeepBackups {
-		_ = os.RemoveAll(filepath.Join(base, names[0]))
-		names = names[1:]
-	}
-}
-
-func copyDir(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			link, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			return os.Symlink(link, target)
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		in, err := os.Open(p)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
-		if err != nil {
-			return err
-		}
-		_, copyErr := io.Copy(out, in)
-		closeErr := out.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		return closeErr
-	})
-}
-
-func restoreDir(backup, appDir string) error {
-	if err := os.MkdirAll(appDir, 0o755); err != nil {
-		return err
-	}
-	return copyDir(backup, appDir)
 }

@@ -140,7 +140,7 @@ func newFakeGitHub(t *testing.T, repo string, releases []fakeRelease) *httptest.
 func newTestUpdater(t *testing.T) *Updater {
 	t.Helper()
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	u := New(t.TempDir(), t.TempDir())
+	u := New(t.TempDir())
 	u.Client = &http.Client{Timeout: 30 * time.Second}
 	u.APIBase = "http://127.0.0.1:1"
 	u.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -217,14 +217,6 @@ func TestUpdateAppLifecycle(t *testing.T) {
 	if strings.TrimSpace(string(stamp)) != "release:v1.1.0" {
 		t.Errorf("stamp = %q", stamp)
 	}
-	backups, err := os.ReadDir(filepath.Join(u.BackupsDir, "demo"))
-	if err != nil || len(backups) != 1 {
-		t.Fatalf("backups = %v err=%v", backups, err)
-	}
-	backupIndex, _ := os.ReadFile(filepath.Join(u.BackupsDir, "demo", backups[0].Name(), "index.html"))
-	if string(backupIndex) != "v1" {
-		t.Errorf("backup index = %q", backupIndex)
-	}
 	entries, err := os.ReadDir(u.AppsDir)
 	if err != nil {
 		t.Fatal(err)
@@ -241,10 +233,6 @@ func TestUpdateAppLifecycle(t *testing.T) {
 	}
 	if res.Status != StatusUpToDate {
 		t.Fatalf("second result = %+v", res)
-	}
-	backups, _ = os.ReadDir(filepath.Join(u.BackupsDir, "demo"))
-	if len(backups) != 1 {
-		t.Errorf("up-to-date created backup: %d", len(backups))
 	}
 }
 
@@ -435,9 +423,8 @@ func TestUpdateAppFailuresKeepExisting(t *testing.T) {
 	}
 }
 
-func TestUpdateAppPrunesBackups(t *testing.T) {
+func TestUpdateAppDeletesOldVersion(t *testing.T) {
 	u := newTestUpdater(t)
-	u.KeepBackups = 1
 	appDir := filepath.Join(u.AppsDir, "demo")
 	if err := os.MkdirAll(appDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -469,16 +456,16 @@ func TestUpdateAppPrunesBackups(t *testing.T) {
 			t.Fatalf("%s: %+v", v.tag, res)
 		}
 	}
-	backups, err := os.ReadDir(filepath.Join(u.BackupsDir, "demo"))
+	body, _ := os.ReadFile(filepath.Join(appDir, "index.html"))
+	if string(body) != "v3" {
+		t.Errorf("index = %q, want v3", body)
+	}
+	entries, err := os.ReadDir(u.AppsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(backups) != 1 {
-		t.Fatalf("backups = %d, want 1", len(backups))
-	}
-	body, _ := os.ReadFile(filepath.Join(u.BackupsDir, "demo", backups[0].Name(), "index.html"))
-	if string(body) != "v2" {
-		t.Errorf("kept backup = %q, want v2", body)
+	if len(entries) != 1 {
+		t.Errorf("apps dir entries = %d, want 1", len(entries))
 	}
 }
 

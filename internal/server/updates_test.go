@@ -81,7 +81,7 @@ func setupUpdateTest(t *testing.T) (*httptest.Server, string, string) {
 	if err := os.WriteFile(sourcesPath, []byte("demo|owner/demo|^demo-[0-9.]+\\.zip$\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	u := updater.New(appsDir, filepath.Join(t.TempDir(), "backups"))
+	u := updater.New(appsDir)
 	u.APIBase = github.URL
 	srv := New(appsDir, "/ocp", "test", nil)
 	srv.Updater = u

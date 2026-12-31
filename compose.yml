@@ -11,7 +11,6 @@ services:
     environment:
       OCP_LISTEN: 0.0.0.0:8090
       OCP_APPS_DIR: /data/apps
-      OCP_BACKUPS_DIR: /data/backups
       OCP_SOURCES: /etc/ocp/sources.conf
       OCP_UPDATE_INTERVAL: ${OCP_UPDATE_INTERVAL:-6h}
       OCP_GITHUB_TOKEN: ${OCP_GITHUB_TOKEN:-}
