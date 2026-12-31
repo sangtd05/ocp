@@ -238,7 +238,8 @@ async function openDocument() {
         bytes = blank
         await clientService.webdav.putFileContents(unref(space), {
           path: currentPath.value,
-          content: bytes
+          content: bytes,
+          overwrite: true
         })
       }
     }
@@ -282,7 +283,8 @@ async function saveDocument(data: Record<string, any>) {
   try {
     await clientService.webdav.putFileContents(unref(space), {
       path: destPath,
-      content: bytes
+      content: bytes,
+      overwrite: true
     })
     if (becomesDocument) {
       currentPath.value = destPath
