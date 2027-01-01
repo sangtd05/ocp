@@ -24,7 +24,7 @@ jobs:
           done
           cd dist
           sha256sum ocp_linux_* > checksums.txt
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.29.0
       - uses: actions/setup-node@v7
